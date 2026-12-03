@@ -1,0 +1,108 @@
+name: Deploy Flutter Web to Cloudflare Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cloudflare-pages-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require production branch
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Production Pages deployments must run from main." >&2
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Verify deployment secrets
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$API_BASE_URL" ]]; then
+            echo "The API_BASE_URL GitHub Actions secret is required." >&2
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "The CLOUDFLARE_ACCOUNT_ID GitHub Actions secret is required." >&2
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "The CLOUDFLARE_API_TOKEN GitHub Actions secret is required." >&2
+            exit 1
+          fi
+          if [[ "$API_BASE_URL" != https://*/api/v1 ]]; then
+            echo "API_BASE_URL must be an HTTPS URL ending in /api/v1." >&2
+            exit 1
+          fi
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Web release
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          if [[ -z "$API_BASE_URL" ]]; then
+            echo "The API_BASE_URL GitHub Actions secret is required." >&2
+            exit 1
+          fi
+          flutter build web --release --dart-define="API_BASE_URL=$API_BASE_URL"
+
+      - name: Verify Flutter Web build output
+        run: |
+          set -euo pipefail
+          required_files=(
+            build/web/index.html
+            build/web/flutter_bootstrap.js
+            build/web/main.dart.js
+            build/web/condition_shruti_worker.js
+            build/web/condition_needle/needle.js
+            build/web/condition_needle/needle.wasm
+          )
+          for file in "${required_files[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "Required Flutter Web asset is missing or empty: $file" >&2
+              exit 1
+            fi
+          done
+          if [[ ! -d build/web/assets ]] || ! find build/web/assets -type f -print -quit | grep -q .; then
+            echo "Flutter Web assets directory is missing or empty." >&2
+            exit 1
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        env:
+          PAGES_DEPLOY_BRANCH: main
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy build/web
+            --project-name=swasthyasetu-frontend
+            --branch="$PAGES_DEPLOY_BRANCH"
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Chikitshaa - Bridging Gaps, Building Healthier Communities.">
+  <meta name="theme-color" content="#31533D">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Chikitshaa">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png"/>
+
+  <title>Chikitshaa</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <script>
+    function loadConditionTransformers() {
+      if (!window.conditionTransformersPromise) {
+        const loading = import(
+          'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1'
+        ).then((transformers) => {
+          transformers.env.useBrowserCache = true;
+          transformers.env.useWasmCache = true;
+          return transformers;
+        });
+        window.conditionTransformersPromise = loading.catch((error) => {
+          window.conditionTransformersPromise = null;
+          throw error;
+        });
+      }
+      return window.conditionTransformersPromise;
+    }
+
+    const conditionShrutiModel = {
+      url: 'https://huggingface.co/udgamlabs/Shruti/resolve/main/shruti.cact',
+      sha256: 'b189e954aaed4a9fd41acbad3ac05e486381e96325b22a4c695b9ea5153d7065',
+      bytes: 29546527,
+    };
+    let conditionShrutiWorker;
+    let conditionShrutiReady;
+    let conditionShrutiRequestId = 1;
+    const conditionShrutiRequests = new Map();
+
+    function loadConditionShruti() {
+      if (conditionShrutiReady) return conditionShrutiReady;
+      conditionShrutiReady = new Promise((resolve, reject) => {
+        const workerUrl = new URL('condition_shruti_worker.js', document.baseURI);
+        conditionShrutiWorker = new Worker(workerUrl);
+        conditionShrutiWorker.onmessage = (event) => {
+          const message = event.data || {};
+          if (message.type === 'ready') resolve();
+          if (message.type === 'error') {
+            const request = conditionShrutiRequests.get(message.id);
+            if (request) {
+              conditionShrutiRequests.delete(message.id);
+              request.reject(new Error(message.message));
+            } else {
+              reject(new Error(message.message));
+            }
+          }
+          if (message.type === 'result') {
+            const request = conditionShrutiRequests.get(message.id);
+            if (request) {
+              conditionShrutiRequests.delete(message.id);
+              request.resolve((message.text || '').trim());
+            }
+          }
+        };
+        conditionShrutiWorker.onerror = (event) => {
+          reject(new Error(event.message || 'The Hindi speech model could not start.'));
+        };
+        conditionShrutiWorker.postMessage({ type: 'init', ...conditionShrutiModel });
+      }).catch((error) => {
+        conditionShrutiReady = null;
+        conditionShrutiWorker?.terminate();
+        conditionShrutiWorker = null;
+        throw error;
+      });
+      return conditionShrutiReady;
+    }
+
+    async function transcribeHindiConditionAudio(audioUrl) {
+      await loadConditionShruti();
+      const response = await fetch(audioUrl);
+      if (!response.ok) throw new Error('The recorded audio could not be read.');
+      const audioBytes = await response.arrayBuffer();
+      const OfflineAudioContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!OfflineAudioContext) throw new Error('This browser cannot prepare audio for Hindi transcription.');
+      const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(audioBytes);
+      const pcm = new Float32Array(audio.length);
+      for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+        const samples = audio.getChannelData(channel);
+        for (let index = 0; index < samples.length; index++) {
+          pcm[index] += samples[index] / audio.numberOfChannels;
+        }
+      }
+      const id = conditionShrutiRequestId++;
+      return new Promise((resolve, reject) => {
+        conditionShrutiRequests.set(id, { resolve, reject });
+        conditionShrutiWorker.postMessage(
+          { type: 'transcribe', id, pcm, language: null },
+          [pcm.buffer]
+        );
+      });
+    }
+
+    window.transcribeConditionAudio = async function (
+      audioUrl,
+      translateToEnglish,
+      language
+    ) {
+      if (language === 'hi' && !translateToEnglish) {
+        return transcribeHindiConditionAudio(audioUrl);
+      }
+      if (!window.conditionWhisperPromise) {
+        const loading = loadConditionTransformers().then(({ pipeline }) =>
+          pipeline('automatic-speech-recognition', 'onnx-community/whisper-base')
+        );
+        window.conditionWhisperPromise = loading.catch((error) => {
+          window.conditionWhisperPromise = null;
+          throw error;
+        });
+      }
+      const transcriber = await window.conditionWhisperPromise;
+      const options = {
+        task: translateToEnglish ? 'translate' : 'transcribe',
+      };
+      const whisperLanguage = { en: 'english', hi: 'hindi', ta: 'tamil' }[
+        language
+      ];
+      if (whisperLanguage) options.language = whisperLanguage;
+      const result = await transcriber(audioUrl, options);
+      return (result.text || '').trim();
+    };
+
+    window.detectConditionLanguage = function (text) {
+      if (/\p{Script=Tamil}/u.test(text)) return 'ta';
+      if (/\p{Script=Devanagari}/u.test(text)) return 'hi';
+      if (/\p{Script=Latin}/u.test(text)) return 'en';
+      return 'und';
+    };
+
+    window.deleteConditionAudio = function (audioUrl) {
+      if (audioUrl.startsWith('blob:')) URL.revokeObjectURL(audioUrl);
+    };
+
+    window.translateConditionStatement = async function (
+      text,
+      sourceLanguage,
+      targetLanguage,
+      englishFallback
+    ) {
+      const languageCodes = {
+        en: 'eng_Latn',
+        eng: 'eng_Latn',
+        english: 'eng_Latn',
+        af: 'afr_Latn',
+        am: 'amh_Ethi',
+        as: 'asm_Beng',
+        az: 'azj_Latn',
+        be: 'bel_Cyrl',
+        bn: 'ben_Beng',
+        bg: 'bul_Cyrl',
+        ca: 'cat_Latn',
+        cs: 'ces_Latn',
+        da: 'dan_Latn',
+        de: 'deu_Latn',
+        el: 'ell_Grek',
+        es: 'spa_Latn',
+        et: 'est_Latn',
+        eu: 'eus_Latn',
+        fa: 'pes_Arab',
+        fi: 'fin_Latn',
+        fr: 'fra_Latn',
+        gu: 'guj_Gujr',
+        he: 'heb_Hebr',
+        hr: 'hrv_Latn',
+        hu: 'hun_Latn',
+        id: 'ind_Latn',
+        is: 'isl_Latn',
+        it: 'ita_Latn',
+        ja: 'jpn_Jpan',
+        jv: 'jav_Latn',
+        kn: 'kan_Knda',
+        ko: 'kor_Hang',
+        km: 'khm_Khmr',
+        lo: 'lao_Laoo',
+        lt: 'lit_Latn',
+        lv: 'lav_Latn',
+        mk: 'mkd_Cyrl',
+        ml: 'mal_Mlym',
+        mr: 'mar_Deva',
+        ms: 'zsm_Latn',
+        my: 'mya_Mymr',
+        ne: 'npi_Deva',
+        nl: 'nld_Latn',
+        nb: 'nob_Latn',
+        no: 'nob_Latn',
+        or: 'ory_Orya',
+        pa: 'pan_Guru',
+        pl: 'pol_Latn',
+        pt: 'por_Latn',
+        ro: 'ron_Latn',
+        ru: 'rus_Cyrl',
+        si: 'sin_Sinh',
+        sk: 'slk_Latn',
+        sl: 'slv_Latn',
+        sq: 'sqi_Latn',
+        sr: 'srp_Cyrl',
+        sv: 'swe_Latn',
+        sw: 'swh_Latn',
+        hi: 'hin_Deva',
+        hin: 'hin_Deva',
+        hindi: 'hin_Deva',
+        tl: 'tgl_Latn',
+        ta: 'tam_Taml',
+        tam: 'tam_Taml',
+        tamil: 'tam_Taml',
+        th: 'tha_Thai',
+        te: 'tel_Telu',
+        tr: 'tur_Latn',
+        uk: 'ukr_Cyrl',
+        ur: 'urd_Arab',
+        uz: 'uzn_Latn',
+        vi: 'vie_Latn',
+        ar: 'arb_Arab',
+        zh: 'zho_Hans',
+      };
+      let sourceText = text;
+      const sourceTag = (sourceLanguage || '').split(/[-_]/)[0].toLowerCase();
+      let sourceCode = Object.hasOwn(languageCodes, sourceTag)
+        ? languageCodes[sourceTag]
+        : undefined;
+      if (!sourceCode) {
+        const scriptLanguages = [
+          [/\p{Script=Tamil}/u, 'tam_Taml'],
+          [/\p{Script=Devanagari}/u, 'hin_Deva'],
+          [/\p{Script=Bengali}/u, 'ben_Beng'],
+          [/\p{Script=Gujarati}/u, 'guj_Gujr'],
+          [/\p{Script=Gurmukhi}/u, 'pan_Guru'],
+          [/\p{Script=Oriya}/u, 'ory_Orya'],
+          [/\p{Script=Telugu}/u, 'tel_Telu'],
+          [/\p{Script=Kannada}/u, 'kan_Knda'],
+          [/\p{Script=Malayalam}/u, 'mal_Mlym'],
+          [/\p{Script=Thai}/u, 'tha_Thai'],
+          [/\p{Script=Hangul}/u, 'kor_Hang'],
+          [/\p{Script=Hiragana}|\p{Script=Katakana}/u, 'jpn_Jpan'],
+          [/\p{Script=Han}/u, 'zho_Hans'],
+          [/\p{Script=Cyrillic}/u, 'rus_Cyrl'],
+        ];
+        sourceCode = scriptLanguages.find(([pattern]) => pattern.test(sourceText))?.[1];
+      }
+      if (!sourceCode && englishFallback) {
+        sourceText = englishFallback;
+        sourceCode = languageCodes.en;
+      }
+      if (!sourceCode && ['auto', 'und', ''].includes(sourceTag)) {
+        sourceCode = languageCodes.en;
+      }
+      const targetTag = (targetLanguage || '').split(/[-_]/)[0].toLowerCase();
+      const targetCode = Object.hasOwn(languageCodes, targetTag)
+        ? languageCodes[targetTag]
+        : undefined;
+      if (!sourceCode || !targetCode) {
+        throw new Error('Offline web translation supports English, Hindi, and Tamil. An English fallback is needed for other source languages.');
+      }
+      if (sourceCode === targetCode) return sourceText;
+
+      if (!window.conditionTranslatorPromise) {
+        const loading = loadConditionTransformers().then(({ pipeline }) =>
+          pipeline('translation', 'Xenova/nllb-200-distilled-600M')
+        );
+        window.conditionTranslatorPromise = loading.catch((error) => {
+          window.conditionTranslatorPromise = null;
+          throw error;
+        });
+      }
+      const translator = await window.conditionTranslatorPromise;
+      const result = await translator(sourceText, {
+        src_lang: sourceCode,
+        tgt_lang: targetCode,
+        max_new_tokens: 256,
+      });
+      return result[0].translation_text.trim();
+    };
+  </script>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

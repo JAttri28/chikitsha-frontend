@@ -1,0 +1,67 @@
+﻿# Flutter and Dart
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.dill
+*.snapshot
+build/
+coverage/
+doc/api/
+
+# Android
+android/local.properties
+android/key.properties
+android/**/*.jks
+android/**/*.keystore
+.gradle/
+
+# iOS generated files
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+ios/Flutter/.last_build_id
+
+# IDE
+.idea/
+*.iml
+.fleet/
+.vs/
+.vscode/*.log
+.vscode/*.tmp
+*.swp
+*.swo
+*~
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+credentials.json
+secrets.json
+*.credentials.json
+google-services.json
+GoogleService-Info.plist
+/lib/firebase_options.dart
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+# Python backend runtime artifacts
+Backend/venv/
+Backend/**/__pycache__/
+Backend/.pytest_cache/
+Backend/.mypy_cache/
+Backend/.ruff_cache/
+Backend/.coverage
+Backend/storage/
+Backend/data/lgd/
+Backend/swasthyasetu_pre_ai_migration_20261115.sql
+**/ggml-*.bin

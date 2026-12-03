@@ -1,0 +1,35 @@
+name: swasthya_setu
+description: Chikitshaa - Bridging Gaps, Building Healthier Communities.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  crypto: ^3.0.8
+  http: ^1.2.2
+  http_parser: ^4.1.0
+  flutter_secure_storage: ^9.2.2
+  file_picker: ^10.3.10
+  share_plus: ^10.1.4
+  whisper_flutter_new: ^1.0.1
+  google_mlkit_translation: ^0.13.0
+  google_mlkit_language_id: ^0.13.0
+  record: ^6.2.1
+  path_provider: ^2.1.4
+  speech_to_text: ^7.4.0
+  flutter_tts: ^4.2.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/chikitshaa_logo.png
